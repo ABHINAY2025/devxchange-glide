@@ -101,7 +101,8 @@ Glide's own windows are hidden from the frames it captures, and they let clicks 
 
 **Glide drives your real PC, not a sandbox.** It's meant to be watched. For unattended use, run it in a virtual machine.
 
-- **Messages you ask for go straight out.** Destructive steps get a 2-second "About to…" countdown first: deleting files, emptying the Recycle Bin, paying, installing, changing system settings, replacing a file. Esc cancels just that step.
+- **Hands-free by design:** messages and social posts you ask for (LinkedIn, X and others) go straight out, with no key press needed, so people who can't type can use it. Glide writes the post, publishes it, and tells you what it posted. To review drafts first, set `"confirm_posts": true`, and Glide will wait for Enter (approve) or Esc (cancel).
+- **Destructive steps get a countdown:** a 2-second "About to…" card comes first before deleting files, emptying the Recycle Bin, paying, installing, changing system settings, replacing a file. Esc cancels just that step.
 - **Instant takeover:** moving the mouse more than 24 px stops it, even mid-thought.
 - **File tools:** they can read any local folder.
   - Credential stores and app data (`.ssh`, `.aws`, AppData) and secret-looking files (`.env`, keys) are off limits.
@@ -125,6 +126,7 @@ Create `config.json` next to `run.py` with any of these (defaults shown):
   "settle_max_s": 1.5,
   "review_seconds": 2,
   "card_seconds": 2,
+  "confirm_posts": false,
   "glide_ms": 160,
   "takeover_px": 24,
   "ptt_enabled": true,
@@ -137,6 +139,7 @@ Create `config.json` next to `run.py` with any of these (defaults shown):
 
 - **`frame_edge`:** `1024` gives faster steps. Raise it to `1600` or more if it misclicks small targets.
 - **`card_seconds`:** how long reply cards stay on screen.
+- **`confirm_posts`:** show posts and emails Glide wrote, and wait for your approval before sending.
 - **`whisper_model`:** `base.en` is faster but less accurate. For other languages, use `small` with `"whisper_language": null`.
 
 ## Limits

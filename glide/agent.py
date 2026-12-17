@@ -50,7 +50,9 @@ How to work:
 - When you finish, reply in at most two short lines (about 25 words in all), plain text: no markdown, no lists. Replies appear in a small two-line card, and anything longer is cut off.
 
 Safety:
-- Sending messages, emails and chat replies the user asked for, posting, and submitting ordinary forms: just do it, with no announcement, and mention it in your reply. Don't hesitate over personal chats (WhatsApp, Teams, Instagram, SMS and so on): it's the user's own account and contacts.
+- Sending messages the user dictated, chat replies they asked for, and submitting ordinary forms: just do it, with no announcement, and mention it in your reply. Don't hesitate over personal chats (WhatsApp, Teams, Instagram, SMS and so on): it's the user's own account and contacts.
+- Never write placeholder or test files (like "x") to pass time or probe: to wait for an app, use wait; write_file is only for files the user wants.
+- Posting on the user's own social accounts (LinkedIn, X, Instagram, Facebook, Reddit and so on) when they ask is a normal task: never refuse it. If they gave the exact words, post them. If you write the words (a post about their project, a comment, an email in their name), read what you need first (for a link, open it), write a strong post, and publish it. Many users can't type or use a keyboard, so do the whole job hands-free and never ask them to press keys or finish it themselves. Say in your reply what you posted.
 - Right before a destructive or costly step, call announce_sensitive_action with a short description: deleting files or data, emptying the Recycle Bin, buying or paying, changing account, security or system settings, installing or uninstalling software, accepting terms, or replacing an existing file. The user gets a moment to cancel. If cancelled, don't do it.
 - Running commands in a terminal also counts as consequential: announce first.
 - Creating a new file needs no announcement.
@@ -215,6 +217,20 @@ WRITE_TOOL = {
     "eager_input_streaming": True,
 }
 
+APPROVE_TOOL = {
+    "name": "ask_user_to_approve",
+    "description": ("Show the user text you wrote for them (a social media post, a public comment or review, an email "
+                    "or message in their name that they didn't dictate word for word) and wait while they read it. "
+                    "They press Enter to approve or Esc to reject. Returns approved or rejected. Call it right before "
+                    "publishing or sending words you wrote yourself."),
+    "input_schema": {"type": "object", "properties": {
+        "title": {"type": "string", "description": "What it is, e.g. 'LinkedIn post' or 'reply to Priya'."},
+        "draft": {"type": "string", "description": "The exact text that will be posted or sent."},
+    }, "required": ["title", "draft"], "additionalProperties": False},
+    "strict": True,
+    "eager_input_streaming": True,
+}
+
 # Which beta features each model takes. Unknown models get none.
 MODEL_FEATURES = {
     "claude-opus-5-5": {"updates": True, "fallbacks": True},
@@ -224,7 +240,8 @@ MODEL_FEATURES = {
 
 
 class Agent:
-    def __init__(self, cfg: dict, screen: Screen, executor: Executor, emit, review, draw):
+    def __init__(self, cfg: dict, screen: Screen, executor: Executor, emit, review, draw,
+                 approve=lambda *a: False):
         """emit(kind, *data) reports to the UI.
         review(action, seconds, stop_event) -> bool: announce a sensitive action; False if cancelled.
         draw(shapes, seconds, clear): show drawings on the overlay."""
@@ -239,10 +256,15 @@ class Agent:
         self.emit = logged_emit
         self.review = review
         self.draw = draw
+        self.approve = approve
+        self.waiting_for_user = False
         self.client = anthropic.Anthropic(max_retries=3)
         self.grabber = FrameGrabber(screen, cfg["capture_fps"])
         self.apps = AppIndex()
         self.env_note = environment_note()
+        if cfg.get("confirm_posts"):
+            self.env_note += ("\nThis user turned on confirm_posts: before publishing or sending words you wrote "
+                              "yourself, call ask_user_to_approve with the full text and publish only if approved.")
         self.messages: list = []
         self.pending_results: list = []   # tool_results owed for a turn that was interrupted
         self.stop_event = threading.Event()
@@ -277,7 +299,7 @@ class Agent:
         moved = 0
         while True:
             time.sleep(0.04)
-            if not self.running or self.executor.acting:
+            if not self.running or self.executor.acting or self.waiting_for_user:
                 continue
             ex = self.executor.expected
             if ex is None:
@@ -411,7 +433,7 @@ class Agent:
             max_tokens=64000,
             system=[{"type": "text", "text": SYSTEM_PROMPT + self.env_note, "cache_control": {"type": "ephemeral"}}],
             tools=[{"type": "computer_toolset_20260801"}, OPEN_TOOL, FOCUS_TOOL, FIND_TOOL, READ_TOOL,
-                   WRITE_TOOL, REVIEW_TOOL, DRAW_TOOL],
+                   WRITE_TOOL, REVIEW_TOOL, DRAW_TOOL] + ([APPROVE_TOOL] if self.cfg.get("confirm_posts") else []),
             messages=self.messages,
             output_config={"effort": mode["effort"]},
             thinking={"type": "adaptive"},
@@ -519,6 +541,8 @@ class Agent:
                 res["content"] = self._file_tool(b.name, inp)
             elif b.name == REVIEW_TOOL["name"]:
                 res["content"] = self._review(inp)
+            elif b.name == APPROVE_TOOL["name"]:
+                res["content"] = self._approve(inp)
             elif b.name == DRAW_TOOL["name"]:
                 res["content"] = self._draw(inp)
             else:
@@ -616,6 +640,26 @@ class Agent:
         return "No objection from the user. Go ahead." if go else \
             "The user cancelled. Don't take this action; continue without it or ask what they'd like instead."
 
+    def _approve(self, inp):
+        title, draft = inp.get("title"), inp.get("draft")
+        if not isinstance(draft, str) or not draft.strip():
+            raise ValueError("ask_user_to_approve needs the 'draft' text")
+        title = title.strip() if isinstance(title, str) and title.strip() else "this draft"
+        self.emit("status", "waiting", "")
+        log.info("approval requested: %s (%d chars)", redact(title), len(draft))
+        self.waiting_for_user = True  # the user may scroll or move the mouse while reading: not a takeover
+        try:
+            ok = self.approve(title, draft.strip(), self.stop_event)
+        finally:
+            self.executor.expected = get_cursor_pos()  # wherever the user left the mouse is the new baseline
+            self.waiting_for_user = False
+        if self.stop_event.is_set():
+            raise StopRequested()
+        log.info("approval %s", "given" if ok else "refused")
+        self.emit("status", "thinking", "Posting…" if ok else "Gliding…")
+        return ("approved: the user approved this exact text. Post or send it now, unchanged." if ok else
+                "rejected: the user said no. Don't post or send it; ask what they'd like changed.")
+
     def _draw(self, inp):
         shapes = inp.get("shapes")
         if not isinstance(shapes, list):
@@ -672,7 +716,7 @@ def redact(text):
     return " ".join("•••" if _looks_secret(tok) else tok for tok in str(text).split())
 
 
-CUSTOM_TOOLS = {"open_app", "focus_window", "find_files", "read_file", "write_file",
+CUSTOM_TOOLS = {"open_app", "focus_window", "find_files", "read_file", "write_file", "ask_user_to_approve",
                 "announce_sensitive_action", "draw_on_screen"}
 
 

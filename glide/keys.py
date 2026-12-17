@@ -17,6 +17,7 @@ user32 = ctypes.windll.user32
 
 VK_SPACE = 0x20
 VK_ESCAPE = 0x1B
+VK_RETURN = 0x0D
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
 LLKHF_EXTENDED = 0x01
 LLKHF_INJECTED = 0x10
@@ -31,11 +32,13 @@ def _modifier_down():
 
 class KeyHook:
     def __init__(self, hold_ms, on_hold, on_release, on_esc, on_double_esc,
-                 enabled=lambda: True, swallow_esc=lambda: False):
+                 enabled=lambda: True, swallow_esc=lambda: False, on_enter=lambda: None,
+                 swallow_enter=lambda: False):
         """on_hold: Space is being held (start listening); on_release: hold ended (send it).
         swallow_esc(): when true, Esc goes to Glide only and not to the app in front."""
         self.hold_s = hold_ms / 1000.0
-        self.cb = dict(hold=on_hold, release=on_release, esc=on_esc, double_esc=on_double_esc)
+        self.cb = dict(hold=on_hold, release=on_release, esc=on_esc, double_esc=on_double_esc, enter=on_enter)
+        self.swallow_enter = swallow_enter  # when true (a draft is waiting for approval), Enter approves it
         self.enabled = enabled
         self.swallow_esc = swallow_esc
         self.state = "idle"          # idle | pending | recording
@@ -94,6 +97,10 @@ class KeyHook:
     def _handle(self, msg, data):
         down = msg in (WM_KEYDOWN, WM_SYSKEYDOWN)
         vk = data.vkCode
+
+        if vk == VK_RETURN and down and self.swallow_enter():
+            self._fire("enter")
+            return True
 
         if vk == VK_ESCAPE and down:
             now = time.time()

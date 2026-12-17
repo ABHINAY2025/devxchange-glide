@@ -26,7 +26,8 @@ DEFAULTS = {
     "takeover_px": 24,             # move the mouse more than this and the agent stops
     # Sensitive actions: announce, then go ahead unless cancelled within this many seconds
     "review_seconds": 2,
-    "card_seconds": 2,             # message cards fade out after this many seconds; only the logo stays
+    "card_seconds": 2,
+    "confirm_posts": False,        # True: show posts/emails Glide wrote and wait for Enter before sending             # message cards fade out after this many seconds; only the logo stays
     # Voice: hold Space to talk, release to send
     "ptt_enabled": True,
     "ptt_hold_ms": 220,            # a Space press shorter than this is a normal space

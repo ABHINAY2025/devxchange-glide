@@ -41,11 +41,14 @@ class App:
         self.executor = Executor(self.screen, glide_ms=self.cfg["glide_ms"],
                                  on_cursor=lambda x, y, label: self.ui.post(self.ui.ring_move, x, y))
         self.agent = Agent(self.cfg, self.screen, self.executor, emit=self._on_agent,
-                           review=self._review, draw=lambda *a: self.ui.post(self.ui.draw, *a))
+                           review=self._review, draw=lambda *a: self.ui.post(self.ui.draw, *a),
+                           approve=self._approve)
         self.transcriber = Transcriber(self.cfg["whisper_model"], self.cfg["whisper_language"])
         self.review_cancel = threading.Event()
         self.recent = []  # the last few instructions, as hints for speech recognition
         self.reviewing = False
+        self.approving = False
+        self.approve_event = threading.Event()
 
         # Voice work runs on one thread, in order: start -> finish.
         self.voice_q = queue.Queue()
@@ -59,7 +62,9 @@ class App:
             on_esc=self._on_esc,
             on_double_esc=lambda: self.ui.post(self.stop),
             enabled=lambda: self.cfg["ptt_enabled"],
-            swallow_esc=lambda: self.reviewing,
+            swallow_esc=lambda: self.reviewing or self.approving,
+            on_enter=self.approve_event.set,
+            swallow_enter=lambda: self.approving,
         )
         self.keys.start()
         self.hotkeys = keyboard.GlobalHotKeys({
@@ -141,7 +146,7 @@ class App:
             self.ui.post(self.ui.notice, "Didn't catch that. Hold Space while you talk.", 4)
 
     def _on_esc(self):
-        if self.reviewing:
+        if self.reviewing or self.approving:
             self.review_cancel.set()
 
     def toggle_ptt(self):
@@ -187,6 +192,25 @@ class App:
             return True
         finally:
             self.reviewing = False
+            self.ui.post(self.ui.hide_review)
+
+    def _approve(self, title, draft, stop_event, timeout=180):
+        """Show a draft and wait for Enter (approve) or Esc (reject). No answer within 3 minutes means no."""
+        self.review_cancel.clear()
+        self.approve_event.clear()
+        self.approving = True
+        try:
+            self.ui.post(self.ui.show_approval, title, draft)
+            end = time.time() + timeout
+            while time.time() < end:
+                if stop_event.is_set() or self.review_cancel.is_set():
+                    return False
+                if self.approve_event.is_set():
+                    return True
+                time.sleep(0.05)
+            return False
+        finally:
+            self.approving = False
             self.ui.post(self.ui.hide_review)
 
     def quit(self):

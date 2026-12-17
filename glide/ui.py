@@ -191,6 +191,7 @@ class Card:
         self.dying = None
         self.sprite = None
         self.progress = 1.0
+        self.bar = None
 
 
 class Feed:
@@ -239,6 +240,18 @@ class Feed:
             lines = wrap(c.text, font(14 * s, "semibold"), inner, 2)
             fill, grad, border = (42, 30, 6, 244), None, (251, 191, 36, 140)
             title, title_col, text_col = "About to", (252, 211, 77, 255), (255, 251, 235, 255)
+        elif c.kind == "approve":
+            inner = int(560 * s) - 2 * px  # wider, and the whole draft (up to 16 lines) so it can be read
+            lines = []
+            shown = "".join(ch for ch in c.text if ord(ch) <= 0xFFFF)  # Segoe UI has no emoji; the post keeps them
+            for para in shown.splitlines() or [""]:
+                lines += wrap(para.strip(), body_f, inner, 16) if para.strip() else [""]
+            while lines and not lines[-1]:
+                lines.pop()
+            if len(lines) > 16:
+                lines = lines[:15] + ["…"]
+            fill, grad, border = (14, 26, 44, 246), None, (96, 165, 250, 150)
+            title, title_col, text_col = f"Approve {c.title}?", (147, 197, 253, 255), (236, 242, 252, 255)
         elif c.kind == "notice":
             lines = wrap(c.text, font(12.5 * s), inner, 2)
             fill, grad, border = (20, 22, 28, 225), None, (255, 255, 255, 20)
@@ -251,9 +264,11 @@ class Feed:
         lf = font(14 * s, "semibold") if c.kind == "review" else (font(12.5 * s) if c.kind == "notice" else body_f)
         lh = int(lf.size * 1.38)
         th = int(title_f.size * 1.5) if title else 0
-        extra = int(30 * s) if c.kind == "review" else 0
-        text_w = max([lf.getlength(l) for l in lines] + [title_f.getlength(title) + 20 * s if title else 0])
-        w = int(min(self.max_w, text_w + 2 * px + 2))
+        extra = int(30 * s) if c.kind == "review" else (int(26 * s) if c.kind == "approve" else 0)
+        max_w = int(560 * s) if c.kind == "approve" else self.max_w
+        text_w = max([lf.getlength(l) for l in lines] + [title_f.getlength(title) + 20 * s if title else 0]
+                     + [190 * s if c.kind == "approve" else 0])
+        w = int(min(max_w, text_w + 2 * px + 2))
         h = int(py * 2 + th + lh * len(lines) + extra)
         radius = int(16 * s) if c.kind != "notice" else int(h / 2)
         img, m = rounded_panel(w, h, radius, fill, border=border, gradient=grad)
@@ -270,6 +285,9 @@ class Feed:
         for line in lines:
             d.text((x0, y), line, font=lf, fill=text_col)
             y += lh
+        if c.kind == "approve":
+            d.text((x0, y + 4 * s), "Enter approves  ·  Esc cancels", font=font(11.5 * s, "semibold"),
+                   fill=(147, 197, 253, 235))
         if c.kind == "review":
             hint_f = font(11.5 * s)
             d.text((x0, y + 2 * s), "Esc cancels  ·  moving the mouse stops Glide", font=hint_f, fill=(232, 205, 150, 230))
@@ -328,11 +346,14 @@ class Feed:
             rv = self.review
             if rv.sprite is None:
                 rv.sprite = self._render_card(rv)
-            img = rv.sprite[0].copy()
-            bx, by, bw, bh = rv.bar
-            fill_w = int(bw * rv.progress)
-            if fill_w >= bh:
-                ImageDraw.Draw(img).rounded_rectangle((bx, by, bx + fill_w, by + bh), bh // 2, fill=(251, 191, 36, 255))
+            img = rv.sprite[0]
+            if rv.bar:
+                img = img.copy()
+                bx, by, bw, bh = rv.bar
+                fill_w = int(bw * rv.progress)
+                if fill_w >= bh:
+                    ImageDraw.Draw(img).rounded_rectangle((bx, by, bx + fill_w, by + bh), bh // 2,
+                                                          fill=(251, 191, 36, 255))
             items.append((img, rv.sprite[1], min(1.0, (now - rv.born) / 0.2), 0))
         if self.status:
             items.append((*self._render_status(t), 1.0, 0))
@@ -804,6 +825,13 @@ class GlideUI:
             self.feed.review.progress = max(0.0, 1 - (time.time() - start) / max(0.1, seconds))
             self.root.after(50, tick)
         tick()
+
+    def show_approval(self, title, draft):
+        """A draft the user approves with Enter or rejects with Esc; it stays until they answer."""
+        self.status("waiting")
+        self.feed.set_status(None, None)
+        self.feed.review = Card("approve", title, draft, None)
+        self.feed.dirty = True
 
     def hide_review(self):
         self.feed.review = None
