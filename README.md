@@ -40,7 +40,7 @@ in your real apps. Move the mouse or start talking and it stops at once.
 ## Setup
 
 ```powershell
-git clone https://github.com/<your-account>/devxchange-glide.git
+git clone https://github.com/ABHINAY2025/devxchange-glide.git
 cd devxchange-glide
 pip install -r requirements.txt
 ```
