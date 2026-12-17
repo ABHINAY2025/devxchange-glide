@@ -1,0 +1,7 @@
+anthropic>=2.22.0
+mss>=10.0
+pillow>=10.0
+numpy>=1.26
+pynput>=1.8
+sounddevice>=0.5
+faster-whisper>=1.2
